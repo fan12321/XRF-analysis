@@ -497,23 +497,23 @@ function updateTooltipContent(element, value) {
 
 
 function drawChart(data) {
-    if (data != null && data.length < 1) {
+    if (data == null || data.length < 1) {
         log("XRF Analysis Plugin: radar_chart.tools.js: data empty")
         return
     }
-
+    
     previousData = data;
 
     d3.select("div#container").selectAll("div").remove();
     d3.select("div#container").selectAll("svg").remove();
 
-    var margin = { top: 20, right: 25, bottom: 20, left: 80 },
+    var margin = { top: 10, right: 10, bottom: 20, left: 10 },
         width = window.innerWidth - margin.left - margin.right;
 
     // layout params for tiles
     var tileW = 90;            // preferred tile width
     var tileH = 40;             // tile height
-    var gapX = 12;              // horizontal gap between tiles
+    var gapX = 10;              // horizontal gap between tiles
     var gapY = 8;               // vertical gap between tile rows (within a subset)
     var subsetLabelPad = 12;    // left label width reserve
 
@@ -536,8 +536,8 @@ function drawChart(data) {
         var n = filtered.length;
 
         // how many tiles fit per visual row for the available width
-        var perRow = Math.max(1, Math.floor((width + gapX) / (tileW + gapX)));
-        if (perRow > 1) perRow -= 1;
+        var perRow = Math.max(1, Math.floor((width) / (tileW + gapX)));
+        //if (perRow > 1) perRow -= 1;
         // adjust tileW down if too wide for computed perRow (distribute remaining space)
         var computedTileW = Math.min(tileW, Math.floor((width - (perRow - 1) * gapX) / perRow));
 
@@ -632,6 +632,7 @@ function drawChart(data) {
 
     // create groups for subsets and place them vertically with computed heights
     var yCursor = 0;
+    var cellsOffsetY = 25;
     data.forEach(function (sub, i) {
         var layout = subsetLayout[i];
         var g = svg.append("g")
@@ -641,18 +642,15 @@ function drawChart(data) {
 
         // subset label on left
         g.append("text")
-            .attr("x", -subsetLabelPad)
-            .attr("y", layout.tileH / 2)
             .attr("dy", "0.35em")
-            .attr("text-anchor", "end")
-            .style("font-size", "12px")
+            .style("font-size", "16px")
             .style("fill", "#333")
             .text(sub.subset);
 
         // toggle button (small rect + text) placed at right edge of the subset block
         var toggleW = 45, toggleH = 24, togglePad = 6;
         var toggleX = width - 1.5 * toggleW;
-        var toggleY = toggleH / 2; // slightly above the top of the subset area
+        var toggleY = -7;//toggleH / 2; // slightly above the top of the subset area
         var toggle = g.append("g")
             .attr("class", "toggle")
             .attr("transform", "translate(" + toggleX + "," + toggleY + ")")
@@ -704,7 +702,7 @@ function drawChart(data) {
             }
 
             var x = col * (layout.tileW + gapX);
-            var y = yOffset + row * (layout.tileH + gapY);
+            var y = yOffset + row * (layout.tileH + gapY) + cellsOffsetY;
 
             var cell = g.append("g")
                 .attr("class", "cell")
@@ -788,8 +786,8 @@ function drawChart(data) {
         svg.append("line")
             .attr("x1", -9999)
             .attr("x2", 9999)
-            .attr("y1", yCursor + layout.innerHeight + 4)
-            .attr("y2", yCursor + layout.innerHeight + 4)
+            .attr("y1", yCursor + layout.innerHeight + cellsOffsetY)
+            .attr("y2", yCursor + layout.innerHeight + cellsOffsetY)
             .style("stroke", "#eee")
             .style("stroke-width", 1);
 
@@ -804,7 +802,7 @@ function drawChart(data) {
 
         var treeHeight = 280;
         var treeMargin = { top: 20, right: 60, bottom: 20, left: 20 };
-        var treeWidth = Math.max(300, width + margin.left + margin.right); // match chart width-ish
+        var treeWidth = Math.max(300, width - margin.left - margin.right); // match chart width-ish
 
         var treeSvg = d3.select("div#container")
             .append("svg")
@@ -816,7 +814,7 @@ function drawChart(data) {
 
         // group inside svg with left margin for labels if needed
         var g = treeSvg.append("g")
-            .attr("transform", "translate(" + (margin.left) + "," + (treeMargin.top) + ")");
+            .attr("transform", "translate(" + (margin.left + 30) + "," + (treeMargin.top) + ")");
 
         // layout: horizontal tree (left -> right)
         var innerW = Math.max(100, (treeWidth - margin.left - margin.right - treeMargin.left - treeMargin.right));
@@ -1177,4 +1175,11 @@ window.onload = function () {
 window.onresize = function () {
     drawChart(previousData);
     if (tooltipPinned) updateTooltipContent(previousElement, previousValue);
+}
+
+if(!isQtAvailable) {
+    
+    setChannels(["AgL","ArK","AsK","AuL","BaL","CaK","CdL","chi","ClK","CoK","Con","CrK","CuK","FeK","HgL","HgM","KK_","MnK","NiK","PbL","PbM","RhL","SbL","SK_","SnL","SrK","TiK","yPK","ZnK","ZrK"]);
+    
+    drawChart( [{"id":-1,"subset":"Selection","values":[{"element":"AgL","value":0.12804630398750305},{"element":"ArK","value":0.29847365617752075},{"element":"AsK","value":0.0011999474372714758},{"element":"AuL","value":0.002088883426040411},{"element":"BaL","value":0.006119017489254475},{"element":"CaK","value":0.0968601405620575},{"element":"CdL","value":0.03512310981750488},{"element":"chi","value":0.3542550504207611},{"element":"ClK","value":0.12751632928848267},{"element":"CoK","value":0.019212612882256508},{"element":"Con","value":0.19535213708877563},{"element":"CrK","value":0.11125112324953079},{"element":"CuK","value":0.017940767109394073},{"element":"FeK","value":0.059465549886226654},{"element":"HgL","value":0.1123669371008873},{"element":"HgM","value":0.06636101007461548},{"element":"KK_","value":0.22733956575393677},{"element":"MnK","value":0.013536512851715088},{"element":"NiK","value":0.018293412402272224},{"element":"PbL","value":0.6974124312400818},{"element":"PbM","value":0.24824169278144836},{"element":"RhL","value":0.13768358528614044},{"element":"SbL","value":0.036521561443805695},{"element":"SK_","value":0.28513941168785095},{"element":"SnL","value":0.025754643604159355},{"element":"SrK","value":0.004451434593647718},{"element":"TiK","value":0.015061394311487675},{"element":"yPK","value":0.07231029868125916},{"element":"ZnK","value":0.00998490396887064},{"element":"ZrK","value":0.0018268934218212962}]}])
 }

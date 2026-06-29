@@ -43,7 +43,7 @@ class ChartWidget;
  * but such implementation follows the same form as the data-values communication
  * between cpp and JavaScript that is used here.
  *
- * @authors J. Thijssen & T. Kroes & A. Vieth
+ * @authors C.C. Fan
  */
 class XRFAnalysisPlugin : public ViewPlugin
 {

@@ -87,6 +87,10 @@ add_library(${PROJECT_NAME} SHARED ${PLUGIN_SOURCES} ${AUX} ${WEB} ${RESOURCE_FI
 # -----------------------------------------------------------------------------
 # Target include directories
 # -----------------------------------------------------------------------------
+if(OpenMP_FOUND)
+    target_include_directories(${PROJECT_NAME} PRIVATE ${OpenMP_CXX_INCLUDE_DIRS})
+endif()
+
 # Include ManiVault headers, including system data plugins
 target_include_directories(${PROJECT_NAME} PRIVATE "${ManiVault_INCLUDE_DIR}")
 
@@ -104,6 +108,10 @@ endif()
 # -----------------------------------------------------------------------------
 # Target library linking
 # -----------------------------------------------------------------------------
+if(OpenMP_FOUND)
+    target_link_libraries(${PROJECT_NAME} PRIVATE ${OpenMP_CXX_LIBRARIES})
+endif()
+
 # Link to Qt libraries
 target_link_libraries(${PROJECT_NAME} PRIVATE Qt6::Widgets)
 target_link_libraries(${PROJECT_NAME} PRIVATE Qt6::WebEngineWidgets)

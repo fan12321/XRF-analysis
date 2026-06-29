@@ -26,7 +26,7 @@ Q_PLUGIN_METADATA(IID "studio.manivault.XRFAnalysisPlugin")
 
 using namespace mv;
 
-const int HISTOGRAM_RESOLUTION = 16;
+const int HISTOGRAM_RESOLUTION = 64;
 
 std::vector<int> histogramCalculation(std::vector<float> &arr, float min, float max, int resolution = HISTOGRAM_RESOLUTION, int bucketSize = -1)
 {
@@ -594,6 +594,7 @@ void XRFAnalysisPlugin::convertDataAndUpdateChart()
     emit _chartWidget->getCommunicationObject().qt_js_setMatchingElements(_currentSubset? _currentSubset->getRoot()->getMatchingElements() : QVariant());
     
     updateThreshold();
+    //qDebug() << "setandplot: " <<  QJsonDocument::fromVariant(subsets);
     emit _chartWidget->getCommunicationObject().qt_js_setDataAndPlotInJS(subsets);
 }
 
@@ -1303,14 +1304,11 @@ XRFAnalysisPluginFactory::XRFAnalysisPluginFactory()
 {
     setIconByName("bullseye");
 
-    getPluginMetadata().setDescription("XRFAnalysisPlugin Javascript view plugin");
-    getPluginMetadata().setSummary("This plugin shows how to implement a basic Javascript-based view plugin in ManiVault Studio.");
-    getPluginMetadata().setCopyrightHolder({"BioVault (Biomedical Visual Analytics Unit LUMC - TU Delft)"});
-    getPluginMetadata().setAuthors({{"A. Vieth", {"Plugin developer", "Maintainer"}, {"LUMC", "TU Delft"}},
-                                    {"J. Thijssen", {"Software architect"}, {"LUMC", "TU Delft"}},
-                                    {"T. Kroes", {"Lead software architect"}, {"LUMC"}}});
-    getPluginMetadata().setOrganizations({{"LUMC", "Leiden University Medical Center", "https://www.lumc.nl/en/"},
-                                          {"TU Delft", "Delft university of technology", "https://www.tudelft.nl/"}});
+    getPluginMetadata().setDescription("XRF Analysis Plugin");
+    getPluginMetadata().setSummary("This plugin implements a workflow for XRF analysis.");
+    getPluginMetadata().setCopyrightHolder({"Computer Graphics and Visualization - TU Delft)"});
+    getPluginMetadata().setAuthors({{"C.C. Fan", {"Plugin developer", "Maintainer"}, {"TU Delft"}}});
+    getPluginMetadata().setOrganizations({{"TU Delft", "Delft university of technology", "https://www.tudelft.nl/"}});
     getPluginMetadata().setLicenseText("This plugin is distributed under the [LGPL v3.0](https://www.gnu.org/licenses/lgpl-3.0.en.html) license.");
 }
 
@@ -1340,7 +1338,7 @@ mv::gui::PluginTriggerActions XRFAnalysisPluginFactory::getPluginTriggerActions(
 
     if (numberOfDatasets == 1 && PluginFactory::areAllDatasetsOfTheSameType(datasets, PointType))
     {
-        auto pluginTriggerAction = new PluginTriggerAction(const_cast<XRFAnalysisPluginFactory *>(this), this, "XRFAnalysisPlugin", "View JavaScript visualization", icon(), [this, getPluginInstance, datasets](PluginTriggerAction &pluginTriggerAction) -> void
+        auto pluginTriggerAction = new PluginTriggerAction(const_cast<XRFAnalysisPluginFactory *>(this), this, "XRF Analysis Plugin", "XRF Analysis Plugin", icon(), [this, getPluginInstance, datasets](PluginTriggerAction &pluginTriggerAction) -> void
                                                            {
                                                                for (auto dataset : datasets)
                                                                    getPluginInstance()->loadData(Datasets({dataset}));
