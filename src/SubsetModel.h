@@ -105,6 +105,7 @@ public:
     void addSubset(Subset*);
     void removeSubset(const std::uint32_t& row);
     void removeSubset(const QModelIndex& layerModelIndex);
+    void removeSubset(Subset* subset);
     void moveSubset(const QModelIndex& layerModelIndex, const std::int32_t& amount = 1);
 private:
     XRFAnalysisPlugin* _XRFAnalysisPlugin;

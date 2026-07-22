@@ -4,21 +4,19 @@
 #include "GMM.h"
 
 #include <DatasetsMimeData.h>
+#include <AbstractProjectManager.h>
 
 #include <vector>
 #include <random>
 #include <limits>
 #include <algorithm>
-#include <cstring>
-#include <map>
-
-#include <QByteArray>
 
 #include <QString>
 #include <QStringList>
 #include <QVariant>
 #include <QVariantList>
 #include <QVariantMap>
+#include <QSet>
 #include <QMimeData>
 #include <QDebug>
 #include <QtConcurrent>
@@ -187,10 +185,10 @@ void XRFAnalysisPlugin::init()
                 dropRegions << new DropWidget::DropRegion(this, "Warning", "Data already loaded", "exclamation-circle", false);
             }
             else if (dataType == ClusterType) {
-                auto candidateDataset = mv::data().getDataset<Points>(datasetId);
+                auto candidateDataset = mv::data().getDataset<Clusters>(datasetId);
 
-                dropRegions << new DropWidget::DropRegion(this, "Cluster", QString("Visualize %1 as parallel coordinates").arg(datasetGuiName), "map-marker-alt", true, [this, candidateDataset]() {
-                    loadData({ candidateDataset });
+                dropRegions << new DropWidget::DropRegion(this, "Cluster", QString("Apply cluster set %1").arg(datasetGuiName), "map-marker-alt", true, [this, candidateDataset]() {
+                    applyClusterSet(candidateDataset);
                     _dropWidget->setShowDropIndicator(false);
                     });
             }
@@ -292,9 +290,14 @@ void XRFAnalysisPlugin::init()
         if (!_currentSubset) addSubset();
         if (!_currentSubset) return;   // addSubset() bails when no dataset is loaded
         _clusterDataset = mv::data().createDataset<Clusters>("Cluster", _currentSubset->getName(), _currentDataSet);
+
+        // Tag the ROI with the cluster set it owns and make that set self-describing so it
+        // can be re-applied to any view (or restored from a project) on its own.
+        _currentSubset->setClusterSetId(_clusterDataset->getId());
+        _currentSubset->setClusters(_clusterDataset);
+        writeClusterSetMetadata(_clusterDataset, _currentSubset);
+
         events().notifyDatasetDataChanged(_clusterDataset);
-        // _currentDataSet->setSelectionIndices(_currentSubset->getIndices());
-        // events().notifyDatasetDataSelectionChanged(_currentDataSet);
         _lockSubset = true;
         convertDataAndUpdateChart();
     });
@@ -345,29 +348,10 @@ void XRFAnalysisPlugin::loadData(const mv::Datasets &datasets)
         return;
 
     if (datasets.first()->getDataType() == ClusterType) {
-        if (!_currentDataSet.isValid()) return;
-        auto inputClusterName = datasets.first()->getGuiName();
-        auto subsets = _subsetModel->getSubsets();
-        
-        mv::Dataset<Clusters> clusterData = datasets.first(); 
-        _currentDataSet = clusterData->getParent();
-        auto clusters = clusterData->getClusters();
-        for (auto subset: subsets) {
-            if (subset->getName() == inputClusterName) {
-                setCurrentSubset(subset);
-                for (int i=0; i<subset->numberOfChildren(); i++) {
-                    subset->getChildren()[i]->setColor(clusters[i].getColor());
-                    subset->getChildren()[i]->setName(clusters[i].getName());
-                }
-                _currentDataSet->setSelectionIndices(subset->getIndices());
-                _resotreROI = true;
-                mv::events().notifyDatasetDataSelectionChanged(_currentDataSet);
-
-                _clusterDataset = clusterData;
-                if (_dropWidget) _dropWidget->setShowDropIndicator(false);
-                return;
-            }
-        }
+        // A cluster set is an independent entity: rebuild its ROI/subset subtree from the
+        // Clusters dataset itself. applyClusterSet loads the parent points dataset if needed.
+        applyClusterSet(mv::Dataset<Clusters>(datasets.first()));
+        return;
     }
 
     qDebug() << "XRFAnalysisPlugin::loadData: Load data set from ManiVault core";
@@ -857,8 +841,11 @@ void XRFAnalysisPlugin::splitCuts(const QVariantMap& cutData) {
     }
 
     if (_currentSubset) {
+        // Properly remove the previous split children from the model and delete them
+        // (they used to be merely detached, leaking rows and leaving dangling pointers).
         for (auto child: _currentSubset->getChildren()) {
-            child->setParent(nullptr);
+            _subsetModel->removeSubset(child);
+            child->deleteLater();
         }
         _currentSubset->getChildren().clear();
     }
@@ -911,6 +898,14 @@ void XRFAnalysisPlugin::splitCuts(const QVariantMap& cutData) {
     _currentSubset->setClusters(_clusterDataset);
     _currentSubset->setCuts(_cuts);
     _currentSubset->setCutChannelId(channelId);
+
+    // Tag the whole subtree with the owning cluster set and persist the ROI metadata so the
+    // set stays self-describing (re-appliable to any view, restorable from a project).
+    _currentSubset->setIndices(subsetIndices);   // ROI population == union of the splits
+    _currentSubset->setClusterSetId(_clusterDataset->getId());
+    for (auto child : _currentSubset->getChildren())
+        child->setClusterSetId(_clusterDataset->getId());
+    writeClusterSetMetadata(_clusterDataset, _currentSubset);
 
     // mv::data().removeDataset(_clusterDataset);
     // _clusterDataset = newClusterDataset;
@@ -1323,37 +1318,22 @@ QVariantMap XRFAnalysisPlugin::toVariantMap() const
     variantMap["CurrentDatasetID"] = getCurrentDataSetID();
     variantMap["SubsetUniqueID"]   = subsetUniqueID;
 
-    // Flatten the subset/ROI tree to a list; parent links are stored by id
-    QVariantList subsetList;
+    // Cluster sets are independent, self-describing Clusters datasets and the subset tree is
+    // derived from them. Persist only which sets are applied to this view (by GUID) and which
+    // one is current — the sets themselves are serialized by the core with the project data.
+    QVariantList clusterSetIds;
+    QSet<QString> seen;
     for (auto subset : _subsetModel->getSubsets()) {
-        QVariantMap subsetMap;
-        subsetMap["id"]               = subset->getId();
-        subsetMap["parentId"]         = subset->getParent() ? subset->getParent()->getId() : -1;
-        subsetMap["name"]             = subset->getName();
-        subsetMap["color"]            = subset->getColorAction().getColor().name();
-        subsetMap["visible"]          = subset->getVisibleAction().isChecked();
-        subsetMap["channelId"]        = subset->getChannelId();
-        subsetMap["cutChannelId"]     = subset->getCutChannelId();
-        subsetMap["mean"]             = subset->getMean();
-        subsetMap["std"]              = subset->getStd();
-        subsetMap["weight"]           = subset->getWeight();
-        subsetMap["matchingElements"] = subset->getMatchingElements();
-
-        // Index buffers can be large: store the raw bytes (the project writer compresses)
-        const auto& indices = subset->getIndices();
-        subsetMap["indices"] = QByteArray(reinterpret_cast<const char*>(indices.data()),
-                                          static_cast<int>(indices.size() * sizeof(std::uint32_t)));
-
-        QVariantList cutList;
-        for (float cut : subset->getCuts())
-            cutList.append(cut);
-        subsetMap["cuts"] = cutList;
-
-        subsetMap["clusterId"] = subset->getClusters().isValid() ? subset->getClusters()->getId() : QString();
-
-        subsetList.append(subsetMap);
+        if (!subset)
+            continue;
+        const auto id = subset->getClusterSetId();
+        if (id.isEmpty() || seen.contains(id))
+            continue;
+        seen.insert(id);
+        clusterSetIds.append(id);
     }
-    variantMap["Subsets"] = subsetList;
+    variantMap["ClusterSetIDs"]       = clusterSetIds;
+    variantMap["CurrentClusterSetID"] = _currentSubset ? _currentSubset->getRoot()->getClusterSetId() : QString();
 
     return variantMap;
 }
@@ -1375,62 +1355,176 @@ void XRFAnalysisPlugin::fromVariantMap(const QVariantMap& variantMap)
 
     subsetUniqueID = variantMap.value("SubsetUniqueID", subsetUniqueID).toInt();
 
-    // Rebuild the subset/ROI tree in two passes so parent links resolve regardless of order
-    const auto subsetList = variantMap.value("Subsets").toList();
-    std::map<int, Subset*> subsetsById;
+    // Defer rebuilding the cluster-set subtrees until the project is fully opened. Applying a
+    // set mutates the point selection and emits data events; doing that here — while the core
+    // is still deserializing datasets and other plugins — re-enters half-restored state and
+    // crashes. projectOpened fires once everything is in place.
+    _pendingClusterSetIds.clear();
+    for (const auto& idVariant : variantMap.value("ClusterSetIDs").toList())
+        _pendingClusterSetIds << idVariant.toString();
+    _pendingCurrentClusterSetId = variantMap.value("CurrentClusterSetID").toString();
 
-    for (const auto& subsetVariant : subsetList) {
-        const auto subsetMap = subsetVariant.toMap();
-        const int id = subsetMap.value("id").toInt();
+    // Finish restoring only once the project is fully open. Doing it now — while the core is
+    // still restoring datasets and their selections — indexes not-yet-loaded point data and
+    // crashes. restorePendingClusterSets applies the cluster sets (if any) and refreshes.
+    connect(&mv::projects(), &mv::AbstractProjectManager::projectOpened, this,
+            [this]() { restorePendingClusterSets(); }, Qt::SingleShotConnection);
+}
 
-        auto subset = new Subset(&_functionWidgetAction.getEditSubsetsAction(), "Subset setting", id);
-        subset->initialize(this);
-        subset->setName(subsetMap.value("name").toString());
-        subset->setColor(QColor(subsetMap.value("color").toString()));
-        subset->setVisibility(subsetMap.value("visible", true).toBool());
-        subset->setChannelId(subsetMap.value("channelId", -1).toInt());
-        subset->setCutChannelId(subsetMap.value("cutChannelId", -1).toInt());
-        subset->setMean(subsetMap.value("mean").toFloat());
-        subset->setStd(subsetMap.value("std").toFloat());
-        subset->setWeight(subsetMap.value("weight").toFloat());
-        subset->setMatchingElements(subsetMap.value("matchingElements"));
+void XRFAnalysisPlugin::restorePendingClusterSets()
+{
+    // Rebuild each applied cluster set's subtree from its (self-describing) Clusters dataset.
+    for (const auto& id : _pendingClusterSetIds) {
+        auto clusterDataset = mv::data().getDataset<Clusters>(id);
+        if (clusterDataset.isValid())
+            applyClusterSet(clusterDataset);
+    }
+    _pendingClusterSetIds.clear();
 
-        const auto indexBytes = subsetMap.value("indices").toByteArray();
-        std::vector<std::uint32_t> indices(indexBytes.size() / sizeof(std::uint32_t));
-        if (!indices.empty())
-            std::memcpy(indices.data(), indexBytes.constData(), indices.size() * sizeof(std::uint32_t));
-        subset->setIndices(indices);
+    // Restore which ROI is current (applyClusterSet leaves the last-applied one current).
+    _currentSubset = nullptr;
+    if (!_pendingCurrentClusterSetId.isEmpty()) {
+        for (auto subset : _subsetModel->getSubsets()) {
+            if (subset && subset->getParent() == nullptr && subset->getClusterSetId() == _pendingCurrentClusterSetId) {
+                _currentSubset = subset;
+                break;
+            }
+        }
+    }
+    _pendingCurrentClusterSetId.clear();
 
-        std::vector<float> cuts;
-        for (const auto& cut : subsetMap.value("cuts").toList())
-            cuts.push_back(cut.toFloat());
-        subset->setCuts(cuts);
+    if (_currentSubset && _currentDataSet.isValid()) {
+        _lockSubset  = true;
+        _resotreROI  = true;
+        _currentDataSet->setSelectionIndices(_currentSubset->getIndices());
+        events().notifyDatasetDataSelectionChanged(_currentDataSet);
+    }
+    else if (_currentDataSet.isValid()) {
+        convertDataAndUpdateChart();
+    }
+}
 
-        const auto clusterId = subsetMap.value("clusterId").toString();
-        if (!clusterId.isEmpty()) {
-            auto clusterDataset = mv::data().getDataset<Clusters>(clusterId);
-            if (clusterDataset.isValid())
-                subset->setClusters(clusterDataset);
+void XRFAnalysisPlugin::writeClusterSetMetadata(mv::Dataset<Clusters> clusterData, Subset* roi)
+{
+    if (!clusterData.isValid() || roi == nullptr)
+        return;
+
+    clusterData->setProperty("xrf.roiName", roi->getName());
+    clusterData->setProperty("xrf.roiColor", roi->getColorAction().getColor().name());
+    clusterData->setProperty("xrf.cutChannelId", roi->getCutChannelId());
+
+    QVariantList cutList;
+    for (float cut : roi->getCuts())
+        cutList.append(cut);
+    clusterData->setProperty("xrf.cuts", cutList);
+
+    // The ROI selection is the union of the split (cluster) indices, which are serialized with
+    // the Clusters dataset itself, so we don't store it here. (A raw QByteArray property does
+    // not survive the project's property serialization and comes back as out-of-range garbage.)
+}
+
+void XRFAnalysisPlugin::removeSubtreeForClusterSet(const QString& clusterSetId)
+{
+    if (clusterSetId.isEmpty())
+        return;
+
+    std::vector<Subset*> toRemove;
+    for (auto subset : _subsetModel->getSubsets()) {
+        if (subset && subset->getClusterSetId() == clusterSetId)
+            toRemove.push_back(subset);
+    }
+
+    for (auto subset : toRemove) {
+        _subsetModel->removeSubset(subset);
+        if (_currentSubset == subset)
+            _currentSubset = nullptr;
+        subset->deleteLater();
+    }
+}
+
+void XRFAnalysisPlugin::applyClusterSet(mv::Dataset<Clusters> clusterData)
+{
+    if (!clusterData.isValid())
+        return;
+
+    // A cluster set belongs to its parent points dataset; make sure that dataset is the one
+    // loaded in this view (load it if this view is empty or showing something else).
+    auto parentDataset = clusterData->getParent<Points>();
+    if (!parentDataset.isValid())
+        return;
+    if (!_currentDataSet.isValid() || _currentDataSet->getId() != parentDataset->getId())
+        loadData({ parentDataset });
+    if (!_currentDataSet.isValid())
+        return;
+
+    const QString clusterSetId = clusterData->getId();
+
+    // Replace any subtree previously derived from this same cluster set.
+    removeSubtreeForClusterSet(clusterSetId);
+
+    const auto& clusters = clusterData->getClusters();
+
+    // ROI-level metadata from the self-describing set (sensible fallbacks if absent).
+    const int cutChannelId = clusterData->getProperty("xrf.cutChannelId", -1).toInt();
+    std::vector<float> cuts;
+    for (const auto& c : clusterData->getProperty("xrf.cuts").toList())
+        cuts.push_back(c.toFloat());
+    const QString roiName  = clusterData->getProperty("xrf.roiName", clusterData->getGuiName()).toString();
+    const QColor  roiColor = QColor(clusterData->getProperty("xrf.roiColor", QString("#808080")).toString());
+
+    // ROI indices = union of the split (cluster) indices, which the splits partition exactly.
+    // These come from the Clusters dataset, which serializes reliably (unlike a raw property).
+    std::vector<std::uint32_t> roiIndices;
+    for (const auto& cluster : clusters) {
+        const auto& idx = cluster.getIndices();
+        roiIndices.insert(roiIndices.end(), idx.begin(), idx.end());
+    }
+
+    // Build the ROI subset.
+    auto roi = new Subset(&_functionWidgetAction.getEditSubsetsAction(), "Subset setting", subsetUniqueID++);
+    roi->initialize(this);
+    roi->setName(roiName);
+    roi->setColor(roiColor);
+    roi->setClusterSetId(clusterSetId);
+    roi->setClusters(clusterData);
+    roi->setCuts(cuts);
+    roi->setCutChannelId(cutChannelId);
+    roi->setIndices(roiIndices);
+    _subsetModel->addSubset(roi);
+
+    // Build one child subset per cluster (split).
+    for (const auto& cluster : clusters) {
+        auto child = new Subset(&_functionWidgetAction.getEditSubsetsAction(), "Subset setting", subsetUniqueID++);
+        child->initialize(this);
+        child->setName(cluster.getName());
+        child->setColor(cluster.getColor());
+        child->setClusterSetId(clusterSetId);
+        child->setChannelId(cutChannelId);
+
+        std::vector<std::uint32_t> childIndices = cluster.getIndices();
+        child->setIndices(childIndices);
+
+        if (cutChannelId >= 0 && !childIndices.empty()) {
+            std::vector<float> data(childIndices.size());
+            _currentDataSet->populateDataForDimensions(data, std::vector<int>{cutChannelId}, childIndices);
+            child->setMean(meanCalculation(data));
+            child->setStd(sdCalculation(data));
         }
 
-        subsetsById[id] = subset;
+        roi->addChild(child);
+        _subsetModel->addSubset(child);
     }
 
-    for (const auto& subsetVariant : subsetList) {
-        const auto subsetMap = subsetVariant.toMap();
-        const int id       = subsetMap.value("id").toInt();
-        const int parentId = subsetMap.value("parentId", -1).toInt();
+    // Make this ROI current and refresh the chart.
+    _currentSubset   = roi;
+    _lockSubset      = true;
+    _clusterDataset  = clusterData;
+    _resotreROI      = true;
+    _currentDataSet->setSelectionIndices(roiIndices);
+    events().notifyDatasetDataSelectionChanged(_currentDataSet);
 
-        auto subset = subsetsById[id];
-        if (parentId >= 0 && subsetsById.count(parentId))
-            subsetsById[parentId]->addChild(subset);
-
-        _subsetModel->addSubset(subset);
-    }
-
-    // Refresh the chart with the restored state
-    if (_currentDataSet.isValid())
-        convertDataAndUpdateChart();
+    if (_dropWidget)
+        _dropWidget->setShowDropIndicator(false);
 }
 
 // =============================================================================

@@ -88,7 +88,25 @@ public slots:
     void convertDataAndUpdateChart();
     void updateThreshold();
 
+    /**
+     * (Re)build the ROI/subset subtree for a cluster set, deriving everything from the
+     * self-describing Clusters dataset (its clusters + xrf.* properties). Works on any view
+     * whose current points dataset is the cluster set's parent; loads that parent if needed.
+     * Replaces any subtree previously built from the same cluster set.
+     */
+    void applyClusterSet(mv::Dataset<Clusters> clusterData);
+
 private:
+    /** Apply the cluster sets recorded during fromVariantMap, once the project is fully opened */
+    void restorePendingClusterSets();
+
+    /** Remove and delete every subset previously derived from the given cluster set GUID */
+    void removeSubtreeForClusterSet(const QString& clusterSetId);
+
+    /** Write the ROI-level metadata (name, color, selection, cut channel/values) that makes a
+     *  Clusters dataset a self-describing cluster set, as serializable dataset properties. */
+    void writeClusterSetMetadata(mv::Dataset<Clusters> clusterData, Subset* roi);
+
     /** Published selections received from the JS side to ManiVault's core */
     void publishSelection(const std::vector<unsigned int>& selectedIDs);
     void calculateFocusingElementDetail(const QVariantMap& data);
@@ -142,6 +160,9 @@ private:
     bool                    _changeStatistics {false};
     QItemSelectionModel     _selectionModel;
     FunctionWidgetAction    _functionWidgetAction;
+
+    QStringList             _pendingClusterSetIds;          // cluster sets to restore after project load
+    QString                 _pendingCurrentClusterSetId;    // which of them is the current ROI
 
     int subsetUniqueID {0};
     std::vector<QString> palette = {"#1f77b4", "#ff7f0e", "#2ca02c", "#d62728", "#9467bd", "#8c564b", "#e377c2", "#7f7f7f", "#bcbd22", "#17becf"};

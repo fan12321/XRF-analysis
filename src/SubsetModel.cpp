@@ -334,6 +334,19 @@ void SubsetModel::removeSubset(const QModelIndex& subsetModelIndex)
     removeSubset(subsetModelIndex.row());
 }
 
+void SubsetModel::removeSubset(Subset* subset)
+{
+    if (subset == nullptr)
+        return;
+
+    for (int row = 0; row < rowCount(); row++) {
+        if (static_cast<Item*>(itemFromIndex(index(row, 0)))->getSubset() == subset) {
+            removeSubset(static_cast<std::uint32_t>(row));
+            return;
+        }
+    }
+}
+
 void SubsetModel::moveSubset(const QModelIndex& subsetModelIndex, const std::int32_t& amount /*= 1*/)
 {
     try

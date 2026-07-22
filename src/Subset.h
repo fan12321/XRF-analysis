@@ -54,6 +54,10 @@ public:
 
     void setClusters(mv::Dataset<Clusters> clusters) { _clusters = clusters; };
     mv::Dataset<Clusters> getClusters() { return _clusters; };
+
+    /** GUID of the Clusters dataset (cluster set) this subset was derived from; empty if none */
+    void setClusterSetId(const QString& id) { _clusterSetId = id; };
+    QString getClusterSetId() const { return _clusterSetId; };
     void setCuts(std::vector<float> cuts) { _cuts = cuts; };
     std::vector<float>& getCuts() { return _cuts; };
     void setCutChannelId(int id) { _cutChannelId = id; };
@@ -66,6 +70,7 @@ private:
     StringAction    _nameAction;
 
     mv::Dataset<Clusters>   _clusters;
+    QString                 _clusterSetId;
     std::vector<float>      _cuts;
     int                     _cutChannelId;
 
