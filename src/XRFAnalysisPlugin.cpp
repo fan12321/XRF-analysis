@@ -1450,9 +1450,10 @@ ViewPlugin *XRFAnalysisPluginFactory::produce()
 
 mv::DataTypes XRFAnalysisPluginFactory::supportedDataTypes() const
 {
-    // This example analysis plugin is compatible with points datasets
+    // This example analysis plugin is compatible with points and clusters datasets
     DataTypes supportedTypes;
     supportedTypes.append(PointType);
+    supportedTypes.append(ClusterType);
     return supportedTypes;
 }
 
