@@ -372,7 +372,7 @@ void XRFAnalysisPlugin::loadData(const mv::Datasets &datasets)
     std::vector<std::vector<float>> channelData(_numOfChannels);
     for (int channelId = 0; channelId < _numOfChannels; channelId++) {
         _currentDataSet->extractDataForDimension(channelData[channelId], channelId);
-        QString channelName = channelNames[channelId].first(3);
+        QString channelName = cutName(channelNames[channelId]);
         _channel_ID_map.insert({channelName, channelId});
     }
 
@@ -398,7 +398,7 @@ void XRFAnalysisPlugin::loadData(const mv::Datasets &datasets)
     }
 
     QVariantList channels;
-    for (auto channel: channelNames) channels.append(channel.first(3));
+    for (auto channel: channelNames) channels.append(cutName(channel));
     emit _chartWidget->getCommunicationObject().qt_js_setChannelInfo(channels);
     events().notifyDatasetDataChanged(_currentDataSet);
 
@@ -494,7 +494,7 @@ void XRFAnalysisPlugin::convertDataAndUpdateChart()
     for (int channelId = 0; channelId < _numOfChannels; channelId++)
     {
         QVariantMap elementValue;
-        elementValue["element"] = _currentDataSet->getDimensionNames()[channelId].first(3);
+        elementValue["element"] = cutName(_currentDataSet->getDimensionNames()[channelId]);
         std::vector<float> data;
         data.resize(selectionSize);
         _currentDataSet->populateDataForDimensions(data, std::vector<int>{channelId}, selectionIndices);
@@ -611,7 +611,7 @@ void XRFAnalysisPlugin::convertDataAndUpdateChart()
 //     for (int channelId = 0; channelId < _numOfChannels; channelId++) {
 //         // auto future = QtConcurrent::run([this, channelId, numberOfSplits, &resultVector, &varList, &varCalculation]() {
 //             QVariantMap split;
-//             split["element"] = _currentDataSet->getDimensionNames()[channelId].first(3);
+//             split["element"] = cutName(_currentDataSet->getDimensionNames()[channelId]);
 //             float min = _channelMinima[channelId];
 //             float max = _channelMaxima[channelId];
     
@@ -809,7 +809,7 @@ void XRFAnalysisPlugin::splitCuts(const QVariantMap& cutData) {
 
     for (int channelId = 0; channelId < _numOfChannels; channelId++) {
         split.clear();
-        split["element"] = _currentDataSet->getDimensionNames()[channelId].first(3);
+        split["element"] = cutName(_currentDataSet->getDimensionNames()[channelId]);
 
         float min = std::numeric_limits<float>::infinity();
         float max = -std::numeric_limits<float>::infinity();
@@ -1011,7 +1011,7 @@ void XRFAnalysisPlugin::splitCuts(const QVariantMap& cutData) {
 
 //     for (int channelId = 0; channelId < _numOfChannels; channelId++) {
 //         split.clear();
-//         split["element"] = _currentDataSet->getDimensionNames()[channelId].first(3);
+//         split["element"] = cutName(_currentDataSet->getDimensionNames()[channelId]);
 
 //         float min = std::numeric_limits<float>::infinity();
 //         float max = -std::numeric_limits<float>::infinity();
@@ -1131,7 +1131,7 @@ QVariantMap XRFAnalysisPlugin::createHierarchyMap(Subset* node, int newParent) {
         int cnt = 0;
         for (auto id: sortedChannelIndices) {
             if (relativeMean[id] > thres && cnt < 4) {
-                highConcentrations.push_back(_currentDataSet->getDimensionNames()[id].first(3));
+                highConcentrations.push_back(cutName(_currentDataSet->getDimensionNames()[id]));
                 cnt += 1;
             }
             else break;
@@ -1525,6 +1525,15 @@ void XRFAnalysisPlugin::applyClusterSet(mv::Dataset<Clusters> clusterData)
 
     if (_dropWidget)
         _dropWidget->setShowDropIndicator(false);
+}
+
+QString XRFAnalysisPlugin::cutName(const QString& input, const char delimiter)
+{
+    qsizetype pos = input.indexOf(delimiter);
+    if (pos == -1)
+        return input;
+
+    return QStringView(input).left(pos).toString();
 }
 
 // =============================================================================

@@ -122,6 +122,8 @@ private:
     QString getCurrentDataSetID() const;
 
     std::chrono::system_clock::time_point lastUpdate;
+    
+    QString cutName(const QString& input, const char delimiter = '_');
 
 
 private:

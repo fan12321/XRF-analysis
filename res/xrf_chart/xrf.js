@@ -498,7 +498,7 @@ function updateTooltipContent(element, value) {
 
 function drawChart(data) {
     if (data == null || data.length < 1) {
-        log("XRF Analysis Plugin: radar_chart.tools.js: data empty")
+        log("XRF Analysis Plugin: data is empty")
         return
     }
     
