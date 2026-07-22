@@ -290,6 +290,7 @@ void XRFAnalysisPlugin::init()
 
     connect(&_addSubsetAction, &TriggerAction::triggered, this, [this]() {
         if (!_currentSubset) addSubset();
+        if (!_currentSubset) return;   // addSubset() bails when no dataset is loaded
         _clusterDataset = mv::data().createDataset<Clusters>("Cluster", _currentSubset->getName(), _currentDataSet);
         events().notifyDatasetDataChanged(_clusterDataset);
         // _currentDataSet->setSelectionIndices(_currentSubset->getIndices());
