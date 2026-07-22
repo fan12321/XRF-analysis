@@ -381,14 +381,22 @@ void XRFAnalysisPlugin::loadData(const mv::Datasets &datasets)
     int size = _currentDataSet->getNumPoints();
     int stripe = size / (_quantileGroups+1);
 
+    // Read the dataset on the GUI thread (datasets must not be touched from worker threads),
+    // then run the sort/quantile computation in parallel on the extracted buffers.
+    std::vector<std::vector<float>> channelData(_numOfChannels);
+    for (int channelId = 0; channelId < _numOfChannels; channelId++) {
+        _currentDataSet->extractDataForDimension(channelData[channelId], channelId);
+        QString channelName = channelNames[channelId].first(3);
+        _channel_ID_map.insert({channelName, channelId});
+    }
+
     std::vector<QFuture<void>> futureVector(_numOfChannels);
     for (int channelId = 0; channelId < _numOfChannels; channelId++) {
-        auto future = QtConcurrent::run([this, channelId, stripe, size]() {
-            std::vector<float> quantile(_quantileGroups);
-            std::vector<float> data;
-            _currentDataSet->extractDataForDimension(data, channelId);
+        futureVector[channelId] = QtConcurrent::run([this, channelId, stripe, size, &channelData]() {
+            auto& data = channelData[channelId];
             std::sort(data.begin(), data.end());
-    
+
+            std::vector<float> quantile(_quantileGroups);
             for (int i=0; i<_quantileGroups; i++) {
                 quantile[i] = data[(i+1)*stripe];
             }
@@ -398,9 +406,6 @@ void XRFAnalysisPlugin::loadData(const mv::Datasets &datasets)
             _channelMinima[channelId] = data[0];
             _channelMean[channelId] = (size==0)? 0.0 :  std::reduce(data.begin(), data.end()) / size;
         });
-        QString channelName = channelNames[channelId].first(3);
-        _channel_ID_map.insert({channelName, channelId});
-        futureVector[channelId] = future;
     }
     for (int channelId = 0; channelId < _numOfChannels; channelId++) {
         futureVector[channelId].waitForFinished();
@@ -1085,31 +1090,32 @@ QVariantMap XRFAnalysisPlugin::createHierarchyMap(Subset* node, int newParent) {
 
     // high value elements for this subset
     if (node->getParent() != nullptr) {
+        Subset* parent = node->getParent();
         std::vector<float> relativeMean(_numOfChannels);
+
+        // Read the dataset on the GUI thread, then compute the relative means in parallel.
+        std::vector<std::vector<float>> nodeChannelData(_numOfChannels), parentChannelData(_numOfChannels);
+        for (int channelId = 0; channelId < _numOfChannels; channelId++) {
+            nodeChannelData[channelId].resize(node->getSubsetSize());
+            _currentDataSet->populateDataForDimensions(nodeChannelData[channelId], std::vector<int>{channelId}, node->getIndices());
+            parentChannelData[channelId].resize(parent->getSubsetSize());
+            _currentDataSet->populateDataForDimensions(parentChannelData[channelId], std::vector<int>{channelId}, parent->getIndices());
+        }
+
         std::vector<QFuture<void>> futureVector(_numOfChannels);
         for (int channelId = 0; channelId < _numOfChannels; channelId++) {
-            auto future = QtConcurrent::run([this, channelId, node, &relativeMean]() {
-                std::vector<float> data;
-                data.resize(node->getSubsetSize());
-                _currentDataSet->populateDataForDimensions(data, std::vector<int>{channelId}, node->getIndices());
-                float avg = meanCalculation(data);
-
-                Subset* parent = node->getParent();
-                std::vector<float> dataParent;
-                dataParent.resize(parent->getSubsetSize());
-                _currentDataSet->populateDataForDimensions(dataParent, std::vector<int>{channelId}, parent->getIndices());
-                float avgAll = meanCalculation(dataParent);
+            futureVector[channelId] = QtConcurrent::run([this, channelId, &relativeMean, &nodeChannelData, &parentChannelData]() {
+                float avg = meanCalculation(nodeChannelData[channelId]);
+                float avgAll = meanCalculation(parentChannelData[channelId]);
                 // float avgAll = _channelMean[channelId];
-            
+
                 avg = (avg - _channelMinima[channelId]) / (_channelMaxima[channelId] - _channelMinima[channelId]);
-            
+
                 avgAll = (avgAll - _channelMinima[channelId]) / (_channelMaxima[channelId] - _channelMinima[channelId]);
-                
+
                 if (_channelMaxima[channelId] == _channelMinima[channelId]) avg = 0.0;
                 relativeMean[channelId] = avg - avgAll;
             });
-            
-            futureVector[channelId] = future;
         }
         for (int channelId = 0; channelId < _numOfChannels; channelId++) {
             futureVector[channelId].waitForFinished();
