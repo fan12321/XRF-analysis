@@ -364,6 +364,7 @@ void XRFAnalysisPlugin::loadData(const mv::Datasets &datasets)
                 mv::events().notifyDatasetDataSelectionChanged(_currentDataSet);
 
                 _clusterDataset = clusterData;
+                if (_dropWidget) _dropWidget->setShowDropIndicator(false);
                 return;
             }
         }
@@ -416,6 +417,10 @@ void XRFAnalysisPlugin::loadData(const mv::Datasets &datasets)
     for (auto channel: channelNames) channels.append(channel.first(3));
     emit _chartWidget->getCommunicationObject().qt_js_setChannelInfo(channels);
     events().notifyDatasetDataChanged(_currentDataSet);
+
+    // Hide the drop indicator when data is set programmatically (project restore / right-click create),
+    // matching what the drag-and-drop callback does.
+    if (_dropWidget) _dropWidget->setShowDropIndicator(false);
 }
 
 void XRFAnalysisPlugin::updateThreshold()
