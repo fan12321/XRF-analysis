@@ -65,6 +65,12 @@ public:
     /** Store a private reference to the data set that should be displayed */
     void loadData(const mv::Datasets& datasets) override;
 
+    /** Restore the plugin state (loaded dataset, subset/ROI tree, statistics) on project load */
+    void fromVariantMap(const QVariantMap& variantMap) override;
+
+    /** Serialize the plugin state (loaded dataset, subset/ROI tree, statistics) on project save */
+    QVariantMap toVariantMap() const override;
+
     mv::Dataset<Points> getCurrentDataset() { return _currentDataSet; };
 
     SubsetModel& getSubsetModel() { return *_subsetModel; };

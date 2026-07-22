@@ -9,6 +9,10 @@
 #include <random>
 #include <limits>
 #include <algorithm>
+#include <cstring>
+#include <map>
+
+#include <QByteArray>
 
 #include <QString>
 #include <QStringList>
@@ -1294,6 +1298,127 @@ QString XRFAnalysisPlugin::getCurrentDataSetID() const
         return _currentDataSet->getId();
     else
         return QString{};
+}
+
+QVariantMap XRFAnalysisPlugin::toVariantMap() const
+{
+    QVariantMap variantMap = ViewPlugin::toVariantMap();
+
+    // Statistics settings serialize themselves as an action group
+    _statisticsAction.insertIntoVariantMap(variantMap);
+
+    // Loaded dataset (by GUID) and the running subset-id counter
+    variantMap["CurrentDatasetID"] = getCurrentDataSetID();
+    variantMap["SubsetUniqueID"]   = subsetUniqueID;
+
+    // Flatten the subset/ROI tree to a list; parent links are stored by id
+    QVariantList subsetList;
+    for (auto subset : _subsetModel->getSubsets()) {
+        QVariantMap subsetMap;
+        subsetMap["id"]               = subset->getId();
+        subsetMap["parentId"]         = subset->getParent() ? subset->getParent()->getId() : -1;
+        subsetMap["name"]             = subset->getName();
+        subsetMap["color"]            = subset->getColorAction().getColor().name();
+        subsetMap["visible"]          = subset->getVisibleAction().isChecked();
+        subsetMap["channelId"]        = subset->getChannelId();
+        subsetMap["cutChannelId"]     = subset->getCutChannelId();
+        subsetMap["mean"]             = subset->getMean();
+        subsetMap["std"]              = subset->getStd();
+        subsetMap["weight"]           = subset->getWeight();
+        subsetMap["matchingElements"] = subset->getMatchingElements();
+
+        // Index buffers can be large: store the raw bytes (the project writer compresses)
+        const auto& indices = subset->getIndices();
+        subsetMap["indices"] = QByteArray(reinterpret_cast<const char*>(indices.data()),
+                                          static_cast<int>(indices.size() * sizeof(std::uint32_t)));
+
+        QVariantList cutList;
+        for (float cut : subset->getCuts())
+            cutList.append(cut);
+        subsetMap["cuts"] = cutList;
+
+        subsetMap["clusterId"] = subset->getClusters().isValid() ? subset->getClusters()->getId() : QString();
+
+        subsetList.append(subsetMap);
+    }
+    variantMap["Subsets"] = subsetList;
+
+    return variantMap;
+}
+
+void XRFAnalysisPlugin::fromVariantMap(const QVariantMap& variantMap)
+{
+    ViewPlugin::fromVariantMap(variantMap);
+
+    // Statistics settings
+    _statisticsAction.fromParentVariantMap(variantMap);
+
+    // Restore the loaded dataset; loadData() recomputes the per-channel statistics
+    const auto datasetId = variantMap.value("CurrentDatasetID").toString();
+    if (!datasetId.isEmpty()) {
+        auto dataset = mv::data().getDataset<Points>(datasetId);
+        if (dataset.isValid())
+            loadData({ dataset });
+    }
+
+    subsetUniqueID = variantMap.value("SubsetUniqueID", subsetUniqueID).toInt();
+
+    // Rebuild the subset/ROI tree in two passes so parent links resolve regardless of order
+    const auto subsetList = variantMap.value("Subsets").toList();
+    std::map<int, Subset*> subsetsById;
+
+    for (const auto& subsetVariant : subsetList) {
+        const auto subsetMap = subsetVariant.toMap();
+        const int id = subsetMap.value("id").toInt();
+
+        auto subset = new Subset(&_functionWidgetAction.getEditSubsetsAction(), "Subset setting", id);
+        subset->initialize(this);
+        subset->setName(subsetMap.value("name").toString());
+        subset->setColor(QColor(subsetMap.value("color").toString()));
+        subset->setVisibility(subsetMap.value("visible", true).toBool());
+        subset->setChannelId(subsetMap.value("channelId", -1).toInt());
+        subset->setCutChannelId(subsetMap.value("cutChannelId", -1).toInt());
+        subset->setMean(subsetMap.value("mean").toFloat());
+        subset->setStd(subsetMap.value("std").toFloat());
+        subset->setWeight(subsetMap.value("weight").toFloat());
+        subset->setMatchingElements(subsetMap.value("matchingElements"));
+
+        const auto indexBytes = subsetMap.value("indices").toByteArray();
+        std::vector<std::uint32_t> indices(indexBytes.size() / sizeof(std::uint32_t));
+        if (!indices.empty())
+            std::memcpy(indices.data(), indexBytes.constData(), indices.size() * sizeof(std::uint32_t));
+        subset->setIndices(indices);
+
+        std::vector<float> cuts;
+        for (const auto& cut : subsetMap.value("cuts").toList())
+            cuts.push_back(cut.toFloat());
+        subset->setCuts(cuts);
+
+        const auto clusterId = subsetMap.value("clusterId").toString();
+        if (!clusterId.isEmpty()) {
+            auto clusterDataset = mv::data().getDataset<Clusters>(clusterId);
+            if (clusterDataset.isValid())
+                subset->setClusters(clusterDataset);
+        }
+
+        subsetsById[id] = subset;
+    }
+
+    for (const auto& subsetVariant : subsetList) {
+        const auto subsetMap = subsetVariant.toMap();
+        const int id       = subsetMap.value("id").toInt();
+        const int parentId = subsetMap.value("parentId", -1).toInt();
+
+        auto subset = subsetsById[id];
+        if (parentId >= 0 && subsetsById.count(parentId))
+            subsetsById[parentId]->addChild(subset);
+
+        _subsetModel->addSubset(subset);
+    }
+
+    // Refresh the chart with the restored state
+    if (_currentDataSet.isValid())
+        convertDataAndUpdateChart();
 }
 
 // =============================================================================
